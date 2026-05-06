@@ -6,6 +6,7 @@ All CacheWeave settings are configured via `AddCacheWeave(options => ...)` in `P
 builder.Services.AddCacheWeave(options =>
 {
     options.Enabled             = true;
+    options.GlobalKeyPrefix     = "my-app";  // namespaces all keys for this service
     options.KeySeparator        = ":";
     options.KeyVersion          = "v1";
     options.DefaultExpiry       = TimeSpan.FromMinutes(5);
@@ -39,6 +40,43 @@ Can also be driven from configuration:
     "Enabled": false
   }
 }
+```
+
+---
+
+### `GlobalKeyPrefix` — `string?`, default `null`
+
+A prefix prepended to **every** cache key produced by CacheWeave — reads, writes, sliding-expiry refreshes, and evictions (both exact-key and prefix-based). The `KeySeparator` is inserted between the prefix and the rest of the key.
+
+**Primary use case:** multiple services sharing the same Redis instance. Without a prefix, a key like `products:list` is ambiguous. With a prefix it becomes `inventory-service:products:list`, keeping each service's keyspace isolated.
+
+```csharp
+// inventory-service/Program.cs
+options.GlobalKeyPrefix = "inventory-service";
+// → all keys: "inventory-service:products:list", "inventory-service:orders:123", …
+
+// warehouse-service/Program.cs
+options.GlobalKeyPrefix = "warehouse-service";
+// → all keys: "warehouse-service:products:list", …
+```
+
+Key assembly order with all options set:
+
+```
+{GlobalKeyPrefix}:{baseKey}:{KeyVersion}:{contextSegment}:{queryParams}:{bodyHash}
+```
+
+Example:
+
+```
+inventory-service:products:list:v2:tenant=acme:page=1
+```
+
+`[CacheWeaveEvict]` attributes are also affected — the prefix is applied to both `Key` and `Prefix` eviction targets, so evictions remain consistent with the keys that were written.
+
+```csharp
+[CacheWeaveEvict(Prefix = "products:")]
+// with GlobalKeyPrefix = "my-app" → evicts "my-app:products:*"
 ```
 
 ---
@@ -144,6 +182,32 @@ options.DiagnosticLogLevel = LogLevel.Information;
 ```
 
 Messages are emitted under the `CacheWeave.Core.Filters.CacheWeaveFilter` and `CacheWeave.Core.Filters.CacheWeaveEvictFilter` categories.
+
+## Fault Tolerance
+
+CacheWeave is designed to degrade gracefully when the backing store is unavailable. All cache I/O operations — reads, writes, evictions, and sliding-expiry refreshes — are wrapped in `try/catch` inside the filters. If an exception is thrown (e.g. Redis connection timeout, network error), CacheWeave:
+
+1. Logs a `LogWarning` with the exception details.
+2. Falls through to the controller action (on read failure) or silently skips the write/eviction (on write failure).
+3. Returns the live response to the caller as normal.
+
+This means a Redis outage degrades to cache-miss behaviour — your application keeps serving requests, just without the caching benefit.
+
+```
+warn: CacheWeave.Core.Filters.CacheWeaveFilter[0]
+      CacheWeave: cache read failed for 'products:list' — falling through to action
+      System.TimeoutException: The operation has timed out.
+```
+
+Similarly, if no provider is registered at startup, CacheWeave logs a warning and falls back to a no-op provider rather than throwing at request time:
+
+```
+warn: CacheWeave[0]
+      CacheWeave: no ICacheProviderInner registered. Call AddCacheWeaveRedis(), AddCacheWeaveInMemory(),
+      or another provider extension. Falling back to no-op provider — all cache operations are disabled.
+```
+
+No configuration is required to enable this behaviour — it is always active.
 
 ## Reading from appsettings.json
 
