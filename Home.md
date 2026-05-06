@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="logo.png" alt="CacheWeave" width="180" />
+</p>
+
 # CacheWeave Wiki
 
 Welcome to the CacheWeave documentation. Use the sidebar to navigate between topics.
