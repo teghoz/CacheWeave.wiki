@@ -1,14 +1,15 @@
 # Razor Pages
 
-CacheWeave supports Razor Pages via `CacheWeavePageFilter`, an `IAsyncPageFilter` that is registered automatically by `AddCacheWeave`.
+CacheWeave supports Razor Pages via `CacheWeavePageFilter`, an `IAsyncPageFilter`.
 
 ## Setup
 
-No additional registration is required. `AddCacheWeave` registers `CacheWeavePageFilter` as a global page filter:
+Register `CacheWeavePageFilter` as a global page filter via `AddMvcOptions`:
 
 ```csharp
 builder.Services.AddCacheWeave(options => { ... });
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages()
+    .AddMvcOptions(options => options.Filters.AddService<CacheWeavePageFilter>());
 ```
 
 ## Decorating Page Handlers

@@ -60,6 +60,10 @@ builder.Services.AddCacheWeaveRedis(
 
 // For development/testing, use in-memory instead:
 // builder.Services.AddCacheWeaveInMemory();
+
+// Wire [CacheWeave] and [CacheWeaveEvict] attributes into the MVC pipeline.
+// This must be called on the IMvcBuilder returned by AddControllers() / AddMvc().
+builder.Services.AddControllers().AddCacheWeaveFilters();
 ```
 
 ## Your First Cached Endpoint
