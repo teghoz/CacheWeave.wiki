@@ -71,6 +71,43 @@ public async Task<IActionResult> OnGetAsync() { ... }
 
 The derived key format for Razor Pages uses the `ActionDescriptor.DisplayName` since there is no `ControllerActionDescriptor`. The exact value depends on the page route — use an explicit key for predictability.
 
+## Route Parameters
+
+Route parameters in Razor Pages (e.g. `@page "{id}"`) are automatically included in the cache key by default. Framework route values (`controller`, `action`, `page`, `area`) are always excluded.
+
+```csharp
+// Pages/Products/Detail.cshtml — @page "{id:int}"
+public class DetailModel : PageModel
+{
+    public ProductDto Product { get; private set; } = default!;
+
+    // GET /Products/Detail/42 → key: "razor:products:detail:id=42"
+    [CacheWeave("razor:products:detail", ExpirySeconds = 600)]
+    public async Task<IActionResult> OnGetAsync(int id)
+    {
+        Product = await _mediator.Send(new GetProductByIdQuery(id));
+        return Page();
+    }
+}
+```
+
+### Excluding Route Params
+
+```csharp
+// GET /Products/Detail/42/draft → key: "razor:products:detail:id=42" (version excluded)
+[CacheWeave("razor:products:detail", ExcludeRouteParams = ["version"])]
+public async Task<IActionResult> OnGetAsync(int id, string version) { ... }
+```
+
+### Disabling Route Params
+
+```csharp
+[CacheWeave("razor:products:stats", IncludeRouteParams = false)]
+public async Task<IActionResult> OnGetAsync(int id) { ... }
+```
+
+---
+
 ## Caching Partial Pages
 
 `CacheWeavePageFilter` operates at the handler level, not the view level. To cache partial views or view components, use `ICacheWeaveService` directly in the view component:

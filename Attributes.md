@@ -25,6 +25,8 @@ public sealed class CacheWeaveAttribute : Attribute
 |---|---|---|---|
 | `Key` | `string?` | `null` | Base cache key. `null` = derive from controller/action |
 | `ExpirySeconds` | `int` | `-1` | TTL in seconds. `-1` = use global default. `0` = no expiry |
+| `IncludeRouteParams` | `bool` | `true` | Append sorted route params (path segments) to key. Framework keys (`controller`, `action`, `page`, `area`) are always excluded |
+| `ExcludeRouteParams` | `string[]` | `[]` | Route param names to exclude from key |
 | `IncludeQueryParams` | `bool` | `true` | Append sorted query params to key |
 | `ExcludeParams` | `string[]` | `[]` | Query param names to exclude from key |
 | `HashBody` | `bool` | `false` | Append SHA-256 body hash to key |
@@ -44,6 +46,23 @@ public Task<IActionResult> GetAll([FromQuery] int page = 1) { ... }
 [HttpGet("config")]
 [CacheWeave("app:config", ExpirySeconds = 0)]
 public Task<IActionResult> GetConfig() { ... }
+
+// Route parameters — {id} is automatically included in the cache key
+// GET /products/42 → key: "products:id=42"
+[HttpGet("{id}")]
+[CacheWeave("products", ExpirySeconds = 600)]
+public Task<IActionResult> GetById(Guid id) { ... }
+
+// Route params with exclusions
+// GET /products/42/draft → key: "products:id=42" (version excluded)
+[HttpGet("{id}/{version}")]
+[CacheWeave("products", ExcludeRouteParams = ["version"])]
+public Task<IActionResult> GetById(int id, string version) { ... }
+
+// Disable route params — only base key is used
+[HttpGet("{id}")]
+[CacheWeave("products:stats", IncludeRouteParams = false)]
+public Task<IActionResult> GetStats(int id) { ... }
 
 // Sliding expiry — TTL resets on every hit
 [HttpGet("{id}")]

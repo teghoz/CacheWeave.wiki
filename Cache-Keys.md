@@ -5,7 +5,7 @@ CacheWeave assembles cache keys from multiple segments in a deterministic order.
 ## Key Assembly Order
 
 ```
-{baseKey}{sep}{version?}{sep}{contextSegment?}{sep}{queryParams?}{sep}{bodyHash?}
+{baseKey}{sep}{version?}{sep}{contextSegment?}{sep}{routeParams?}{sep}{queryParams?}{sep}{bodyHash?}
 ```
 
 | Segment | Source | Example |
@@ -13,13 +13,15 @@ CacheWeave assembles cache keys from multiple segments in a deterministic order.
 | Base key | `[CacheWeave("my-key")]` or derived from controller/action | `products:list` |
 | Version | `CacheWeaveOptions.KeyVersion` | `v2` |
 | Context | `IKeyContextProvider.GetContextSegmentAsync()` | `tenant=acme` |
+| Route params | Sorted route values from URL path (e.g. `{id}`) | `id=42` |
 | Query params | Sorted, filtered query string | `page=1:pageSize=20` |
 | Body hash | SHA-256 of request body (or selected fields) | `a3f9c2d1...` |
 
 ### Example — Full Key
 
 ```
-products:list:v2:tenant=acme:page=1:pageSize=20
+GET /api/products/42/reviews?page=2
+→ products:reviews:v2:tenant=acme:id=42:page=2
 ```
 
 ## Base Key
@@ -95,6 +97,58 @@ Result:
 ```
 products:list:v1:tenant=acme:page=1
 ```
+
+## Route Params
+
+When `IncludeRouteParams = true` (default), route values from the URL path are sorted alphabetically and appended to the cache key. Framework-owned route values (`controller`, `action`, `page`, `area`) are always excluded automatically.
+
+```
+GET /api/products/42
+→ key: products:id=42
+```
+
+### Why This Matters
+
+Without route params in the key, endpoints like `[HttpGet("{id}")]` would produce the **same cache key** for `/products/1` and `/products/2`, returning incorrect cached responses.
+
+### Excluding Specific Route Params
+
+Strip route values that don't affect the response:
+
+```csharp
+[HttpGet("{id}/{version}")]
+[CacheWeave("products", ExcludeRouteParams = ["version"])]
+public Task<IActionResult> GetById(int id, string version) { ... }
+// GET /products/42/draft → key: "products:id=42" (version excluded)
+```
+
+### Disabling Route Params
+
+```csharp
+[CacheWeave("products:stats", IncludeRouteParams = false)]
+```
+
+### Route Params vs Query Params
+
+Route params and query params are independent and stored in different places on the `HttpContext`:
+
+| | Route params | Query params |
+|---|---|---|
+| URL location | In the path: `/products/42` | After `?`: `/products?id=42` |
+| ASP.NET source | `HttpContext.Request.RouteValues` | `HttpContext.Request.Query` |
+| CacheWeave toggle | `IncludeRouteParams` | `IncludeQueryParams` |
+| Exclusion list | `ExcludeRouteParams` | `ExcludeParams` |
+
+Both can appear in the same key:
+
+```
+GET /api/products/42/reviews?page=2&sort=newest
+→ key: products:reviews:id=42:page=2:sort=newest
+                        ^^^^^ ^^^^^^^^^^^^^^^^^^^^
+                    route param   query params
+```
+
+---
 
 ## Query Params
 

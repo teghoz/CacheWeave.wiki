@@ -36,10 +36,39 @@ app.MapGet("/api/products", async (IMediator mediator, [AsParameters] GetProduct
 .WithCacheWeave(new CacheWeaveAttribute("products:list")
 {
     ExpirySeconds = 300,
+    IncludeRouteParams = true,
     IncludeQueryParams = true,
     NoCacheWhen = NoCacheCondition.OnErrorOrEmpty,
     SlidingExpiry = false
 })
+```
+
+## Route Parameters
+
+Route parameters (path segments like `{id}`) are automatically included in the cache key by default. Framework route values (`controller`, `action`, `page`, `area`) are always excluded.
+
+```csharp
+// GET /api/products/42 → key: "products:id=42"
+app.MapGet("/api/products/{id}", async (IMediator mediator, Guid id) =>
+{
+    var product = await mediator.Send(new GetProductByIdQuery(id));
+    return product is null ? Results.NotFound() : Results.Ok(product);
+})
+.WithCacheWeave("products", expirySeconds: 600);
+
+// Exclude specific route params
+// GET /api/products/42/draft → key: "products:id=42" (version excluded)
+app.MapGet("/api/products/{id}/{version}", async (int id, string version) => ...)
+    .WithCacheWeave("products", excludeRouteParams: ["version"]);
+
+// Disable route params entirely
+app.MapGet("/api/products/{id}/stats", async (int id) => ...)
+    .WithCacheWeave("products:stats", includeRouteParams: false);
+
+// Route params + query params combined
+// GET /api/products/42/reviews?page=2 → key: "products:reviews:id=42:page=2"
+app.MapGet("/api/products/{id}/reviews", async (int id, int page) => ...)
+    .WithCacheWeave("products:reviews");
 ```
 
 ## `WithCacheWeaveEvict()`
@@ -77,6 +106,8 @@ products.MapGet("/", async (IMediator mediator, [AsParameters] GetProductsQuery 
     Results.Ok(await mediator.Send(query)))
     .WithCacheWeave("products:list", expirySeconds: 300, includeQueryParams: true);
 
+// Route param {id} is automatically included in the key
+// GET /api/products/abc-123 → key: "products:detail:id=abc-123"
 products.MapGet("/{id:guid}", async (IMediator mediator, Guid id) =>
 {
     var product = await mediator.Send(new GetProductByIdQuery(id));

@@ -98,6 +98,23 @@ public class ProductsController(IMediator mediator) : ControllerBase
 }
 ```
 
+## Route Parameters
+
+Route parameters (path segments like `{id}`) are automatically included in the cache key. This ensures that `/products/1` and `/products/2` produce different cache entries.
+
+```csharp
+// GET /api/products/42 → key: "products:id=42"
+[HttpGet("{id}")]
+[CacheWeave("products", ExpirySeconds = 600)]
+public async Task<IActionResult> GetById(Guid id)
+{
+    var product = await mediator.Send(new GetProductByIdQuery(id));
+    return product is null ? NotFound() : Ok(product);
+}
+```
+
+Framework route values (`controller`, `action`, `page`, `area`) are always excluded. You can also exclude specific route params or disable route param inclusion entirely -- see [Cache Keys](Cache-Keys) for details.
+
 ## Derived Key (No Explicit Key)
 
 Omit the key entirely and CacheWeave derives it from the controller and action name:
@@ -108,11 +125,11 @@ Omit the key entirely and CacheWeave derives it from the controller and action n
 public async Task<IActionResult> GetAll() { ... }
 
 [HttpGet("{id}")]
-[CacheWeave]   // key resolves to "Products.GetById"
+[CacheWeave]   // key resolves to "Products.GetById:id=42"
 public async Task<IActionResult> GetById(Guid id) { ... }
 ```
 
-The derived key format is `{ControllerName}.{ActionName}`. Query params, version, and context segments are still appended as configured.
+The derived key format is `{ControllerName}.{ActionName}`. Route params, query params, version, and context segments are still appended as configured.
 
 ## Next Steps
 
