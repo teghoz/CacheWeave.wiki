@@ -183,6 +183,26 @@ options.DiagnosticLogLevel = LogLevel.Information;
 
 Messages are emitted under the `CacheWeave.Core.Filters.CacheWeaveFilter` and `CacheWeave.Core.Filters.CacheWeaveEvictFilter` categories.
 
+## Provider Options
+
+`CacheWeaveOptions` covers behaviour shared by every provider. Some providers add their own options object on top, configured through their registration method rather than `AddCacheWeave`.
+
+### `RedisCacheOptions` (`CacheWeave.Redis`)
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `EvictionRetryWindow` | `TimeSpan` | `1.5s` | How long an eviction waits for a reconnect before giving up. `TimeSpan.Zero` disables the retry |
+| `ReconnectPollInterval` | `TimeSpan` | `50ms` | How often the connection is polled while inside that window |
+| `ScanPageSize` | `int` | `250` | SCAN page size and DEL batch size for prefix eviction |
+
+```csharp
+builder.Services.AddCacheWeaveRedis("localhost:6379",
+    configureConnection: redis => redis.ConnectTimeout = 1000,
+    configureCache:      cache => cache.EvictionRetryWindow = TimeSpan.FromSeconds(3));
+```
+
+Connection-level settings are separate — see [Providers](Providers#connection-behaviour) for the defaults CacheWeave applies and why.
+
 ## Fault Tolerance
 
 CacheWeave is designed to degrade gracefully when the backing store is unavailable. All cache I/O operations — reads, writes, evictions, and sliding-expiry refreshes — are wrapped in `try/catch` inside the filters. If an exception is thrown (e.g. Redis connection timeout, network error), CacheWeave:

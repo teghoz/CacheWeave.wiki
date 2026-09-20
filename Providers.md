@@ -16,16 +16,64 @@ builder.Services.AddCacheWeaveRedis("localhost:6379");
 
 // With SSL (Azure Cache for Redis)
 builder.Services.AddCacheWeaveRedis(
-    "my-cache.redis.cache.windows.net:6380,ssl=true,password=...,abortConnect=false");
+    "my-cache.redis.cache.windows.net:6380,ssl=true,password=...");
 
 // Reuse an existing IConnectionMultiplexer
-builder.Services.AddSingleton<IConnectionMultiplexer>(
-    _ => ConnectionMultiplexer.Connect("localhost:6379"));
-builder.Services.AddCacheWeaveRedis(
-    sp => sp.GetRequiredService<IConnectionMultiplexer>());
+var multiplexer = ConnectionMultiplexer.Connect("localhost:6379");
+builder.Services.AddCacheWeaveRedis(multiplexer);
 ```
 
-**`RemoveByPrefix`:** Supported via Redis SCAN + DEL. Safe for large keyspaces — scans and deletes in batches of 250.
+**`RemoveByPrefix`:** Supported via Redis SCAN + DEL. Safe for large keyspaces — scans and deletes in batches of `ScanPageSize` (250 by default).
+
+### Connection behaviour
+
+Redis is treated as optional. The connection string is parsed and then two settings are applied:
+
+| Setting | Value | Effect |
+|---|---|---|
+| `AbortOnConnectFail` | `false` | Startup never fails because Redis is down; the multiplexer keeps reconnecting in the background |
+| `BacklogPolicy` | `FailFast` | While disconnected, cache commands fail immediately and the request proceeds as a cache miss, instead of each command queueing for up to `syncTimeout` |
+
+Both are set by the library, so `abortConnect=` in your connection string has no effect. Everything else (`connectTimeout`, `connectRetry`, `syncTimeout`, `ssl`, `password`, …) comes from the connection string as usual.
+
+> **Why `FailFast` matters.** With the StackExchange.Redis default, commands queue while disconnected and each one waits out `syncTimeout`. A cached endpoint does a read and a write, so an unreachable Redis added ~10s to *every* request indefinitely — while still returning correct data with a 200, which makes it invisible in logs and metrics. `FailFast` reduces that to ~0ms and changes nothing when Redis is reachable.
+
+### Configuring the connection and the provider
+
+`configureConnection` runs after the defaults above, so it can override them — and reach settings no connection string can express (client certificates, Sentinel, Azure token auth, `SocketManager`). `configureCache` tunes the provider itself.
+
+```csharp
+builder.Services.AddCacheWeaveRedis("localhost:6379",
+    configureConnection: redis =>
+    {
+        redis.ConnectTimeout = 1000;
+        redis.BacklogPolicy  = BacklogPolicy.Default;  // opt back in to queueing
+    },
+    configureCache: cache =>
+    {
+        cache.EvictionRetryWindow = TimeSpan.FromSeconds(3);
+        cache.ScanPageSize        = 1000;
+    });
+
+// configureCache is available on the multiplexer overload too
+builder.Services.AddCacheWeaveRedis(multiplexer, cache => cache.ScanPageSize = 1000);
+```
+
+If an `IConnectionMultiplexer` is already registered when `AddCacheWeaveRedis(connectionString)` is called, CacheWeave uses it rather than creating its own.
+
+### `RedisCacheOptions`
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `EvictionRetryWindow` | `TimeSpan` | `1.5s` | How long an eviction waits for a reconnect before giving up. `TimeSpan.Zero` disables the retry |
+| `ReconnectPollInterval` | `TimeSpan` | `50ms` | How often the connection is polled while inside that window |
+| `ScanPageSize` | `int` | `250` | SCAN page size and DEL batch size for prefix eviction |
+
+### Evictions during a brief outage
+
+Fail-fast is the right trade for reads and writes — a dropped one is just a cache miss. Evictions are different: a `[CacheWeaveEvict]` delete that never reaches Redis leaves the old entry served until it expires.
+
+So evictions, and only evictions, wait up to `EvictionRetryWindow` for the multiplexer to reconnect and then retry once. A failover or short network blip still invalidates, while a genuine outage costs a write request 1.5s at most, once per eviction. If the retry doesn't land, CacheWeave logs `eviction failed … cache may be stale` at warning level and the request still succeeds — watch for that warning if you need to know when the cache and your data have diverged.
 
 ---
 
@@ -73,10 +121,8 @@ builder.Services.AddCacheWeaveDistributedCache();
 builder.Services.AddCacheWeaveDistributedCache("localhost:6379");
 
 // With prefix invalidation via an existing IConnectionMultiplexer
-builder.Services.AddSingleton<IConnectionMultiplexer>(
-    _ => ConnectionMultiplexer.Connect("localhost:6379"));
-builder.Services.AddCacheWeaveDistributedCache(
-    sp => sp.GetRequiredService<IConnectionMultiplexer>());
+var multiplexer = ConnectionMultiplexer.Connect("localhost:6379");
+builder.Services.AddCacheWeaveDistributedCache(multiplexer);
 ```
 
 **`RemoveByPrefix`:** Supported only when an `IConnectionMultiplexer` is provided — uses Redis SCAN + DEL in batches of 250 across all endpoints. Throws `InvalidOperationException` if called without a multiplexer.
